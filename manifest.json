@@ -1,0 +1,43 @@
+{
+  "name": "Heena Roadline Group",
+  "short_name": "Heena Roadline",
+  "description": "Multi-company transport, fleet, party ledger, PDF invoicing, and cab booking management for Heena Roadline Group.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0E2E47",
+  "theme_color": "#0E2E47",
+  "lang": "en",
+  "categories": ["business", "productivity", "finance"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "New Booking",
+      "short_name": "Booking",
+      "description": "Create a transport or cab booking",
+      "url": "./index.html#bookings-new",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Create Bill",
+      "short_name": "Invoice",
+      "description": "Create and print a bill book invoice",
+      "url": "./index.html#billing-new",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}
