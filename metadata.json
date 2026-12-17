@@ -1,0 +1,6 @@
+{
+  "name": "Heena Roadline",
+  "description": "Multi-company transport, fleet, party ledger, PDF invoicing, and cab booking management for Heena Roadline Group.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

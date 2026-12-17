@@ -1,0 +1,313 @@
+{
+  "entities": {
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Business group root workspace owned by the Admin (Mahendra Patel).",
+      "type": "object",
+      "properties": {
+        "adminUid": { "type": "string" },
+        "adminName": { "type": "string" },
+        "adminEmail": { "type": "string" },
+        "businessGroupName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminUid", "adminName", "adminEmail", "businessGroupName", "createdAt", "updatedAt"]
+    },
+    "CompanyConfig": {
+      "title": "CompanyConfig",
+      "description": "Per-company invoice template, GSTIN, bank account, and UPI QR settings.",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string", "enum": ["HEENA_ROADWAYS", "MAMTA_PATIDAR", "AMAR_TRAVEL"] },
+        "title": { "type": "string" },
+        "invoiceLabel": { "type": "string" },
+        "topBannerText": { "type": "string" },
+        "address": { "type": "string" },
+        "phoneLine": { "type": "string" },
+        "signatureName": { "type": "string" },
+        "gstin": { "type": "string" },
+        "nextInvoiceNumber": { "type": "integer" },
+        "bankName": { "type": "string" },
+        "accountHolder": { "type": "string" },
+        "accountNumber": { "type": "string" },
+        "ifscCode": { "type": "string" },
+        "branchName": { "type": "string" },
+        "upiId": { "type": "string" },
+        "upiQrBase64": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyId", "title", "invoiceLabel", "topBannerText", "address", "phoneLine", "signatureName", "nextInvoiceNumber", "createdAt", "updatedAt"]
+    },
+    "Vehicle": {
+      "title": "Vehicle",
+      "description": "Fleet vehicle managed across the 3 companies.",
+      "type": "object",
+      "properties": {
+        "vehicleNumber": { "type": "string" },
+        "category": { "type": "string" },
+        "companyId": { "type": "string", "enum": ["HEENA_ROADWAYS", "MAMTA_PATIDAR", "AMAR_TRAVEL"] },
+        "defaultDriverId": { "type": "string" },
+        "defaultDriverName": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "MAINTENANCE"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["vehicleNumber", "category", "companyId", "status", "createdAt", "updatedAt"]
+    },
+    "Driver": {
+      "title": "Driver",
+      "description": "Driver profile with Google email and salary/commission rates.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "companyId": { "type": "string", "enum": ["HEENA_ROADWAYS", "MAMTA_PATIDAR", "AMAR_TRAVEL"] },
+        "defaultVehicleId": { "type": "string" },
+        "defaultVehicleNumber": { "type": "string" },
+        "dailyWagePaise": { "type": "integer" },
+        "perTripCommissionPaise": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "phone", "companyId", "active", "createdAt", "updatedAt"]
+    },
+    "DriverAttendance": {
+      "title": "DriverAttendance",
+      "description": "Daily attendance status (Present / Half-Day / Leave / On-Trip) per driver.",
+      "type": "object",
+      "properties": {
+        "driverId": { "type": "string" },
+        "driverName": { "type": "string" },
+        "companyId": { "type": "string", "enum": ["HEENA_ROADWAYS", "MAMTA_PATIDAR", "AMAR_TRAVEL"] },
+        "attendanceDate": { "type": "string" },
+        "status": { "type": "string", "enum": ["PRESENT", "HALF_DAY", "LEAVE", "ON_TRIP"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["driverId", "driverName", "companyId", "attendanceDate", "status", "createdAt", "updatedAt"]
+    },
+    "Party": {
+      "title": "Party",
+      "description": "Client / party master record synced optionally with device contacts.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "businessArea": { "type": "string" },
+        "address": { "type": "string" },
+        "phone": { "type": "string" },
+        "gstNumber": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "businessArea", "address", "phone", "createdAt", "updatedAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Daily transport or taxi booking with optional E-Way Bill, Challan, Toll/Permit, and GST fields.",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string", "enum": ["HEENA_ROADWAYS", "MAMTA_PATIDAR", "AMAR_TRAVEL"] },
+        "bookingDate": { "type": "string" },
+        "bookingTime": { "type": "string" },
+        "partyId": { "type": "string" },
+        "partyName": { "type": "string" },
+        "partyPhone": { "type": "string" },
+        "pickupLocation": { "type": "string" },
+        "dropLocation": { "type": "string" },
+        "materialType": { "type": "string" },
+        "labourIncluded": { "type": "boolean" },
+        "labourCount": { "type": "integer" },
+        "labourChargePaise": { "type": "integer" },
+        "vehicleId": { "type": "string" },
+        "vehicleNumber": { "type": "string" },
+        "vehicleCategory": { "type": "string" },
+        "driverId": { "type": "string" },
+        "driverName": { "type": "string" },
+        "driverPhone": { "type": "string" },
+        "driverEmail": { "type": "string" },
+        "feraCount": { "type": "integer" },
+        "farePaise": { "type": "integer" },
+        "tollPermitPaise": { "type": "integer" },
+        "eWayBillNumber": { "type": "string" },
+        "challanNumber": { "type": "string" },
+        "gstPercent": { "type": "integer" },
+        "tripType": { "type": "string", "enum": ["TRANSPORT", "LOCAL", "OUTSTATION"] },
+        "status": { "type": "string", "enum": ["PENDING", "STARTED", "COMPLETED"] },
+        "invoiceId": { "type": "string" },
+        "dispatchedTripId": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyId", "bookingDate", "bookingTime", "partyName", "pickupLocation", "dropLocation", "labourIncluded", "labourCount", "labourChargePaise", "feraCount", "farePaise", "tripType", "status", "createdAt", "updatedAt"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Printed bill book style invoice with optional GST/E-Way/Challan/Toll toggle.",
+      "type": "object",
+      "properties": {
+        "invoiceNumber": { "type": "integer" },
+        "invoiceNumberFormatted": { "type": "string" },
+        "companyId": { "type": "string", "enum": ["HEENA_ROADWAYS", "MAMTA_PATIDAR", "AMAR_TRAVEL"] },
+        "companyTitle": { "type": "string" },
+        "companyAddress": { "type": "string" },
+        "companyPhone": { "type": "string" },
+        "companySignature": { "type": "string" },
+        "invoiceDate": { "type": "string" },
+        "partyId": { "type": "string" },
+        "partyName": { "type": "string" },
+        "partyAddress": { "type": "string" },
+        "partyPhone": { "type": "string" },
+        "showTaxAndCompliance": { "type": "boolean" },
+        "gstin": { "type": "string" },
+        "partyGstin": { "type": "string" },
+        "eWayBillSummary": { "type": "string" },
+        "challanSummary": { "type": "string" },
+        "tollPermitPaise": { "type": "integer" },
+        "gstPercent": { "type": "integer" },
+        "gstAmountPaise": { "type": "integer" },
+        "subtotalPaise": { "type": "integer" },
+        "totalPaise": { "type": "integer" },
+        "paidPaise": { "type": "integer" },
+        "amountInWords": { "type": "string" },
+        "status": { "type": "string", "enum": ["UNPAID", "PARTIAL", "PAID"] },
+        "rows": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["invoiceNumber", "invoiceNumberFormatted", "companyId", "companyTitle", "companyAddress", "companyPhone", "companySignature", "invoiceDate", "partyName", "totalPaise", "paidPaise", "amountInWords", "status", "rows", "createdAt", "updatedAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Payment received against a party or invoice.",
+      "type": "object",
+      "properties": {
+        "partyId": { "type": "string" },
+        "partyName": { "type": "string" },
+        "invoiceId": { "type": "string" },
+        "companyId": { "type": "string", "enum": ["HEENA_ROADWAYS", "MAMTA_PATIDAR", "AMAR_TRAVEL"] },
+        "amountPaise": { "type": "integer" },
+        "paymentDate": { "type": "string" },
+        "mode": { "type": "string", "enum": ["CASH", "UPI", "BANK_TRANSFER", "CHEQUE"] },
+        "referenceNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["partyId", "partyName", "companyId", "amountPaise", "paymentDate", "mode", "createdAt", "updatedAt"]
+    },
+    "DriverTrip": {
+      "title": "DriverTrip",
+      "description": "Sanitized trip dispatch visible to the assigned driver without any billing or revenue fields.",
+      "type": "object",
+      "properties": {
+        "adminUid": { "type": "string" },
+        "bookingId": { "type": "string" },
+        "companyId": { "type": "string", "enum": ["HEENA_ROADWAYS", "MAMTA_PATIDAR", "AMAR_TRAVEL"] },
+        "companyName": { "type": "string" },
+        "driverId": { "type": "string" },
+        "driverName": { "type": "string" },
+        "driverPhone": { "type": "string" },
+        "driverEmail": { "type": "string" },
+        "driverUid": { "type": "string" },
+        "tripDate": { "type": "string" },
+        "tripTime": { "type": "string" },
+        "pickupLocation": { "type": "string" },
+        "dropLocation": { "type": "string" },
+        "partyName": { "type": "string" },
+        "partyPhone": { "type": "string" },
+        "vehicleNumber": { "type": "string" },
+        "vehicleCategory": { "type": "string" },
+        "materialType": { "type": "string" },
+        "eWayBillNumber": { "type": "string" },
+        "challanNumber": { "type": "string" },
+        "tripType": { "type": "string", "enum": ["TRANSPORT", "LOCAL", "OUTSTATION"] },
+        "labourIncluded": { "type": "boolean" },
+        "labourCount": { "type": "integer" },
+        "feraCount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["PENDING", "STARTED", "COMPLETED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminUid", "bookingId", "companyId", "companyName", "driverId", "driverName", "driverPhone", "driverEmail", "driverUid", "tripDate", "tripTime", "pickupLocation", "dropLocation", "partyName", "partyPhone", "vehicleNumber", "vehicleCategory", "materialType", "tripType", "labourIncluded", "labourCount", "feraCount", "status", "createdAt", "updatedAt"]
+    },
+    "TripAttachment": {
+      "title": "TripAttachment",
+      "description": "POD, signed challan/parchi, toll receipt, fuel slip, or parking bill photo linked to a trip and party.",
+      "type": "object",
+      "properties": {
+        "adminUid": { "type": "string" },
+        "tripId": { "type": "string" },
+        "bookingId": { "type": "string" },
+        "partyId": { "type": "string" },
+        "partyName": { "type": "string" },
+        "driverEmail": { "type": "string" },
+        "driverPhone": { "type": "string" },
+        "driverUid": { "type": "string" },
+        "companyId": { "type": "string", "enum": ["HEENA_ROADWAYS", "MAMTA_PATIDAR", "AMAR_TRAVEL"] },
+        "category": { "type": "string", "enum": ["POD", "CHALLAN", "TOLL", "FUEL", "PARKING"] },
+        "caption": { "type": "string" },
+        "amountPaise": { "type": "integer" },
+        "imageBase64": { "type": "string" },
+        "uploadedByRole": { "type": "string", "enum": ["ADMIN", "DRIVER"] },
+        "uploadedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminUid", "tripId", "bookingId", "partyName", "companyId", "category", "imageBase64", "uploadedByRole", "uploadedByUid", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/workspaces/{adminUid}": {
+      "schema": { "$ref": "#/entities/Workspace" },
+      "description": "Admin workspace metadata."
+    },
+    "/workspaces/{adminUid}/companyConfigs/{companyId}": {
+      "schema": { "$ref": "#/entities/CompanyConfig" },
+      "description": "Company invoice templates, GSTIN, bank accounts, and UPI QR settings."
+    },
+    "/workspaces/{adminUid}/vehicles/{vehicleId}": {
+      "schema": { "$ref": "#/entities/Vehicle" },
+      "description": "Fleet vehicles."
+    },
+    "/workspaces/{adminUid}/drivers/{driverId}": {
+      "schema": { "$ref": "#/entities/Driver" },
+      "description": "Drivers directory and wage/commission configuration."
+    },
+    "/workspaces/{adminUid}/driverAttendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/DriverAttendance" },
+      "description": "Daily driver attendance records."
+    },
+    "/workspaces/{adminUid}/parties/{partyId}": {
+      "schema": { "$ref": "#/entities/Party" },
+      "description": "Party/client master records."
+    },
+    "/workspaces/{adminUid}/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Daily transport and taxi bookings."
+    },
+    "/workspaces/{adminUid}/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "Generated bills/invoices."
+    },
+    "/workspaces/{adminUid}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Party payments."
+    },
+    "/driverTrips/{tripId}": {
+      "schema": { "$ref": "#/entities/DriverTrip" },
+      "description": "Restricted trip dispatch records readable by the assigned driver without financial fields."
+    },
+    "/tripAttachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/TripAttachment" },
+      "description": "POD, challan, toll, fuel, and parking photo attachments synced offline-first."
+    }
+  }
+}

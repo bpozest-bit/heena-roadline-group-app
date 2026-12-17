@@ -1,0 +1,558 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() &&
+             ('email_verified' in request.auth.token) &&
+             request.auth.token.email_verified == true &&
+             ('email' in request.auth.token) &&
+             request.auth.token.email is string &&
+             request.auth.token.email.size() > 0;
+    }
+
+    function isVerifiedPhone() {
+      return isSignedIn() &&
+             ('phone_number' in request.auth.token) &&
+             request.auth.token.phone_number is string &&
+             request.auth.token.phone_number.size() > 0;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptInt(data, field, minVal, maxVal) {
+      return !(field in data) || (data[field] is int && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function isCompanyId(c) {
+      return c in ['HEENA_ROADWAYS', 'MAMTA_PATIDAR', 'AMAR_TRAVEL'];
+    }
+
+    function isTripStatus(s) {
+      return s in ['PENDING', 'STARTED', 'COMPLETED'];
+    }
+
+    function isTripType(t) {
+      return t in ['TRANSPORT', 'LOCAL', 'OUTSTATION'];
+    }
+
+    // --- Entity Validation Helpers ---
+    function isValidWorkspace(data) {
+      return isStr(data.adminUid, 1, 128) &&
+             isStr(data.adminName, 1, 120) &&
+             isStr(data.adminEmail, 3, 200) &&
+             isStr(data.businessGroupName, 1, 120);
+    }
+
+    function isValidCompanyConfig(data) {
+      return isCompanyId(data.companyId) &&
+             isStr(data.title, 1, 120) &&
+             isStr(data.invoiceLabel, 1, 40) &&
+             isStr(data.topBannerText, 1, 120) &&
+             isStr(data.address, 1, 300) &&
+             isStr(data.phoneLine, 1, 120) &&
+             isStr(data.signatureName, 1, 120) &&
+             data.nextInvoiceNumber is int && data.nextInvoiceNumber >= 1 && data.nextInvoiceNumber <= 9999999 &&
+             isOptStr(data, 'gstin', 30) &&
+             isOptStr(data, 'bankName', 120) &&
+             isOptStr(data, 'accountHolder', 120) &&
+             isOptStr(data, 'accountNumber', 60) &&
+             isOptStr(data, 'ifscCode', 30) &&
+             isOptStr(data, 'branchName', 120) &&
+             isOptStr(data, 'upiId', 120) &&
+             isOptStr(data, 'upiQrBase64', 450000);
+    }
+
+    function isValidVehicle(data) {
+      return isStr(data.vehicleNumber, 2, 40) &&
+             isStr(data.category, 2, 80) &&
+             isCompanyId(data.companyId) &&
+             data.status in ['ACTIVE', 'MAINTENANCE'] &&
+             isOptStr(data, 'defaultDriverId', 128) &&
+             isOptStr(data, 'defaultDriverName', 120) &&
+             isOptStr(data, 'notes', 300);
+    }
+
+    function isValidDriver(data) {
+      return isStr(data.name, 1, 120) &&
+             isStr(data.phone, 5, 30) &&
+             isCompanyId(data.companyId) &&
+             data.active is bool &&
+             isOptStr(data, 'email', 200) &&
+             isOptStr(data, 'defaultVehicleId', 128) &&
+             isOptStr(data, 'defaultVehicleNumber', 40) &&
+             isOptInt(data, 'dailyWagePaise', 0, 100000000) &&
+             isOptInt(data, 'perTripCommissionPaise', 0, 100000000) &&
+             isOptStr(data, 'notes', 300);
+    }
+
+    function isValidDriverAttendance(data) {
+      return isStr(data.driverId, 1, 128) &&
+             isStr(data.driverName, 1, 120) &&
+             isCompanyId(data.companyId) &&
+             isStr(data.attendanceDate, 8, 20) &&
+             data.status in ['PRESENT', 'HALF_DAY', 'LEAVE', 'ON_TRIP'] &&
+             isOptStr(data, 'notes', 300);
+    }
+
+    function isValidParty(data) {
+      return isStr(data.name, 1, 160) &&
+             isStr(data.businessArea, 0, 160) &&
+             isStr(data.address, 0, 350) &&
+             isStr(data.phone, 0, 30) &&
+             isOptStr(data, 'gstNumber', 30) &&
+             isOptStr(data, 'notes', 400);
+    }
+
+    function isValidBooking(data) {
+      return isCompanyId(data.companyId) &&
+             isStr(data.bookingDate, 8, 20) &&
+             isStr(data.bookingTime, 3, 20) &&
+             isStr(data.partyName, 1, 160) &&
+             isStr(data.pickupLocation, 1, 200) &&
+             isStr(data.dropLocation, 1, 200) &&
+             data.labourIncluded is bool &&
+             data.labourCount is int && data.labourCount >= 0 && data.labourCount <= 100 &&
+             data.labourChargePaise is int && data.labourChargePaise >= 0 && data.labourChargePaise <= 100000000 &&
+             data.feraCount is int && data.feraCount >= 1 && data.feraCount <= 500 &&
+             data.farePaise is int && data.farePaise >= 0 && data.farePaise <= 1000000000 &&
+             isOptInt(data, 'tollPermitPaise', 0, 100000000) &&
+             isOptInt(data, 'gstPercent', 0, 28) &&
+             isOptStr(data, 'eWayBillNumber', 60) &&
+             isOptStr(data, 'challanNumber', 60) &&
+             isTripType(data.tripType) &&
+             isTripStatus(data.status) &&
+             isOptStr(data, 'partyId', 128) &&
+             isOptStr(data, 'partyPhone', 30) &&
+             isOptStr(data, 'materialType', 120) &&
+             isOptStr(data, 'vehicleId', 128) &&
+             isOptStr(data, 'vehicleNumber', 40) &&
+             isOptStr(data, 'vehicleCategory', 80) &&
+             isOptStr(data, 'driverId', 128) &&
+             isOptStr(data, 'driverName', 120) &&
+             isOptStr(data, 'driverPhone', 30) &&
+             isOptStr(data, 'driverEmail', 200) &&
+             isOptStr(data, 'invoiceId', 128) &&
+             isOptStr(data, 'dispatchedTripId', 128) &&
+             isOptStr(data, 'notes', 400);
+    }
+
+    function isValidInvoice(data) {
+      return data.invoiceNumber is int && data.invoiceNumber >= 1 && data.invoiceNumber <= 9999999 &&
+             isStr(data.invoiceNumberFormatted, 1, 40) &&
+             isCompanyId(data.companyId) &&
+             isStr(data.companyTitle, 1, 120) &&
+             isStr(data.companyAddress, 1, 300) &&
+             isStr(data.companyPhone, 1, 120) &&
+             isStr(data.companySignature, 1, 120) &&
+             isStr(data.invoiceDate, 8, 20) &&
+             isStr(data.partyName, 1, 160) &&
+             data.totalPaise is int && data.totalPaise >= 0 && data.totalPaise <= 10000000000 &&
+             data.paidPaise is int && data.paidPaise >= 0 && data.paidPaise <= 10000000000 &&
+             isStr(data.amountInWords, 1, 300) &&
+             data.status in ['UNPAID', 'PARTIAL', 'PAID'] &&
+             data.rows is list && data.rows.size() <= 50 && (data.rows.size() == 0 || data.rows[0] is map) &&
+             isOptBool(data, 'showTaxAndCompliance') &&
+             isOptStr(data, 'gstin', 30) &&
+             isOptStr(data, 'partyGstin', 30) &&
+             isOptStr(data, 'eWayBillSummary', 200) &&
+             isOptStr(data, 'challanSummary', 200) &&
+             isOptInt(data, 'tollPermitPaise', 0, 1000000000) &&
+             isOptInt(data, 'gstPercent', 0, 28) &&
+             isOptInt(data, 'gstAmountPaise', 0, 1000000000) &&
+             isOptInt(data, 'subtotalPaise', 0, 10000000000) &&
+             isOptStr(data, 'partyId', 128) &&
+             isOptStr(data, 'partyAddress', 350) &&
+             isOptStr(data, 'partyPhone', 30);
+    }
+
+    function isValidPayment(data) {
+      return isStr(data.partyId, 1, 128) &&
+             isStr(data.partyName, 1, 160) &&
+             isCompanyId(data.companyId) &&
+             data.amountPaise is int && data.amountPaise >= 1 && data.amountPaise <= 10000000000 &&
+             isStr(data.paymentDate, 8, 20) &&
+             data.mode in ['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE'] &&
+             isOptStr(data, 'invoiceId', 128) &&
+             isOptStr(data, 'referenceNote', 300);
+    }
+
+    function isValidDriverTrip(data) {
+      return isStr(data.adminUid, 1, 128) &&
+             isStr(data.bookingId, 1, 128) &&
+             isCompanyId(data.companyId) &&
+             isStr(data.companyName, 1, 120) &&
+             isStr(data.driverId, 0, 128) &&
+             isStr(data.driverName, 1, 120) &&
+             isStr(data.driverPhone, 0, 30) &&
+             isStr(data.driverEmail, 0, 200) &&
+             isStr(data.driverUid, 0, 128) &&
+             isStr(data.tripDate, 8, 20) &&
+             isStr(data.tripTime, 3, 20) &&
+             isStr(data.pickupLocation, 1, 200) &&
+             isStr(data.dropLocation, 1, 200) &&
+             isStr(data.partyName, 1, 160) &&
+             isStr(data.partyPhone, 0, 30) &&
+             isStr(data.vehicleNumber, 0, 40) &&
+             isStr(data.vehicleCategory, 0, 80) &&
+             isStr(data.materialType, 0, 120) &&
+             isOptStr(data, 'eWayBillNumber', 60) &&
+             isOptStr(data, 'challanNumber', 60) &&
+             isTripType(data.tripType) &&
+             data.labourIncluded is bool &&
+             data.labourCount is int && data.labourCount >= 0 && data.labourCount <= 100 &&
+             data.feraCount is int && data.feraCount >= 1 && data.feraCount <= 500 &&
+             isTripStatus(data.status);
+    }
+
+    function isValidTripAttachment(data) {
+      return isStr(data.adminUid, 1, 128) &&
+             isStr(data.tripId, 0, 128) &&
+             isStr(data.bookingId, 0, 128) &&
+             isOptStr(data, 'partyId', 128) &&
+             isStr(data.partyName, 0, 160) &&
+             isOptStr(data, 'driverEmail', 200) &&
+             isOptStr(data, 'driverPhone', 30) &&
+             isOptStr(data, 'driverUid', 128) &&
+             isCompanyId(data.companyId) &&
+             data.category in ['POD', 'CHALLAN', 'TOLL', 'FUEL', 'PARKING'] &&
+             isOptStr(data, 'caption', 200) &&
+             isOptInt(data, 'amountPaise', 0, 100000000) &&
+             isStr(data.imageBase64, 10, 480000) &&
+             data.uploadedByRole in ['ADMIN', 'DRIVER'] &&
+             isStr(data.uploadedByUid, 1, 128);
+    }
+
+    // --- Admin Workspace & Private Collections ---
+    match /workspaces/{adminUid} {
+      allow get, list: if isOwner(adminUid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(adminUid) &&
+                       isOwner(adminUid) &&
+                       incoming().adminUid == request.auth.uid &&
+                       incoming().keys().hasAll(['adminUid', 'adminName', 'adminEmail', 'businessGroupName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['adminUid', 'adminName', 'adminEmail', 'businessGroupName', 'createdAt', 'updatedAt']) &&
+                       isValidWorkspace(incoming()) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt);
+
+      allow update: if isSignedIn() &&
+                       isValidId(adminUid) &&
+                       isOwner(adminUid) &&
+                       isValidWorkspace(incoming()) &&
+                       incoming().adminUid == existing().adminUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['adminName', 'adminEmail', 'businessGroupName', 'updatedAt']);
+
+      allow delete: if false;
+
+      match /companyConfigs/{companyId} {
+        allow get, list: if isOwner(adminUid);
+        allow create: if isOwner(adminUid) &&
+                         isValidId(companyId) &&
+                         incoming().companyId == companyId &&
+                         incoming().keys().hasAll(['companyId', 'title', 'invoiceLabel', 'topBannerText', 'address', 'phoneLine', 'signatureName', 'nextInvoiceNumber', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['companyId', 'title', 'invoiceLabel', 'topBannerText', 'address', 'phoneLine', 'signatureName', 'gstin', 'nextInvoiceNumber', 'bankName', 'accountHolder', 'accountNumber', 'ifscCode', 'branchName', 'upiId', 'upiQrBase64', 'createdAt', 'updatedAt']) &&
+                         isValidCompanyConfig(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+        allow update: if isOwner(adminUid) &&
+                         isValidId(companyId) &&
+                         isValidCompanyConfig(incoming()) &&
+                         incoming().companyId == existing().companyId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'invoiceLabel', 'topBannerText', 'address', 'phoneLine', 'signatureName', 'gstin', 'nextInvoiceNumber', 'bankName', 'accountHolder', 'accountNumber', 'ifscCode', 'branchName', 'upiId', 'upiQrBase64', 'updatedAt']);
+        allow delete: if isOwner(adminUid) && isValidId(companyId);
+      }
+
+      match /vehicles/{vehicleId} {
+        allow get, list: if isOwner(adminUid);
+        allow create: if isOwner(adminUid) &&
+                         isValidId(vehicleId) &&
+                         incoming().keys().hasAll(['vehicleNumber', 'category', 'companyId', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['vehicleNumber', 'category', 'companyId', 'defaultDriverId', 'defaultDriverName', 'status', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidVehicle(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+        allow update: if isOwner(adminUid) &&
+                         isValidId(vehicleId) &&
+                         isValidVehicle(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['vehicleNumber', 'category', 'companyId', 'defaultDriverId', 'defaultDriverName', 'status', 'notes', 'updatedAt']);
+        allow delete: if isOwner(adminUid) && isValidId(vehicleId);
+      }
+
+      match /drivers/{driverId} {
+        allow get, list: if isOwner(adminUid);
+        allow create: if isOwner(adminUid) &&
+                         isValidId(driverId) &&
+                         incoming().keys().hasAll(['name', 'phone', 'companyId', 'active', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['name', 'phone', 'email', 'companyId', 'defaultVehicleId', 'defaultVehicleNumber', 'dailyWagePaise', 'perTripCommissionPaise', 'active', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidDriver(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+        allow update: if isOwner(adminUid) &&
+                         isValidId(driverId) &&
+                         isValidDriver(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'email', 'companyId', 'defaultVehicleId', 'defaultVehicleNumber', 'dailyWagePaise', 'perTripCommissionPaise', 'active', 'notes', 'updatedAt']);
+        allow delete: if isOwner(adminUid) && isValidId(driverId);
+      }
+
+      match /driverAttendance/{attendanceId} {
+        allow get, list: if isOwner(adminUid);
+        allow create: if isOwner(adminUid) &&
+                         isValidId(attendanceId) &&
+                         incoming().keys().hasAll(['driverId', 'driverName', 'companyId', 'attendanceDate', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['driverId', 'driverName', 'companyId', 'attendanceDate', 'status', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidDriverAttendance(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+        allow update: if isOwner(adminUid) &&
+                         isValidId(attendanceId) &&
+                         isValidDriverAttendance(incoming()) &&
+                         incoming().driverId == existing().driverId &&
+                         incoming().attendanceDate == existing().attendanceDate &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['driverName', 'companyId', 'status', 'notes', 'updatedAt']);
+        allow delete: if isOwner(adminUid) && isValidId(attendanceId);
+      }
+
+      match /parties/{partyId} {
+        allow get, list: if isOwner(adminUid);
+        allow create: if isOwner(adminUid) &&
+                         isValidId(partyId) &&
+                         incoming().keys().hasAll(['name', 'businessArea', 'address', 'phone', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['name', 'businessArea', 'address', 'phone', 'gstNumber', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidParty(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+        allow update: if isOwner(adminUid) &&
+                         isValidId(partyId) &&
+                         isValidParty(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'businessArea', 'address', 'phone', 'gstNumber', 'notes', 'updatedAt']);
+        allow delete: if isOwner(adminUid) && isValidId(partyId);
+      }
+
+      match /bookings/{bookingId} {
+        allow get, list: if isOwner(adminUid);
+        allow create: if isOwner(adminUid) &&
+                         isValidId(bookingId) &&
+                         incoming().keys().hasAll(['companyId', 'bookingDate', 'bookingTime', 'partyName', 'pickupLocation', 'dropLocation', 'labourIncluded', 'labourCount', 'labourChargePaise', 'feraCount', 'farePaise', 'tripType', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['companyId', 'bookingDate', 'bookingTime', 'partyId', 'partyName', 'partyPhone', 'pickupLocation', 'dropLocation', 'materialType', 'labourIncluded', 'labourCount', 'labourChargePaise', 'vehicleId', 'vehicleNumber', 'vehicleCategory', 'driverId', 'driverName', 'driverPhone', 'driverEmail', 'feraCount', 'farePaise', 'tollPermitPaise', 'eWayBillNumber', 'challanNumber', 'gstPercent', 'tripType', 'status', 'invoiceId', 'dispatchedTripId', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidBooking(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+        allow update: if isOwner(adminUid) &&
+                         isValidId(bookingId) &&
+                         isValidBooking(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['companyId', 'bookingDate', 'bookingTime', 'partyId', 'partyName', 'partyPhone', 'pickupLocation', 'dropLocation', 'materialType', 'labourIncluded', 'labourCount', 'labourChargePaise', 'vehicleId', 'vehicleNumber', 'vehicleCategory', 'driverId', 'driverName', 'driverPhone', 'driverEmail', 'feraCount', 'farePaise', 'tollPermitPaise', 'eWayBillNumber', 'challanNumber', 'gstPercent', 'tripType', 'status', 'invoiceId', 'dispatchedTripId', 'notes', 'updatedAt']);
+        allow delete: if isOwner(adminUid) && isValidId(bookingId);
+      }
+
+      match /invoices/{invoiceId} {
+        allow get, list: if isOwner(adminUid);
+        allow create: if isOwner(adminUid) &&
+                         isValidId(invoiceId) &&
+                         incoming().keys().hasAll(['invoiceNumber', 'invoiceNumberFormatted', 'companyId', 'companyTitle', 'companyAddress', 'companyPhone', 'companySignature', 'invoiceDate', 'partyName', 'totalPaise', 'paidPaise', 'amountInWords', 'status', 'rows', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['invoiceNumber', 'invoiceNumberFormatted', 'companyId', 'companyTitle', 'companyAddress', 'companyPhone', 'companySignature', 'invoiceDate', 'partyId', 'partyName', 'partyAddress', 'partyPhone', 'showTaxAndCompliance', 'gstin', 'partyGstin', 'eWayBillSummary', 'challanSummary', 'tollPermitPaise', 'gstPercent', 'gstAmountPaise', 'subtotalPaise', 'totalPaise', 'paidPaise', 'amountInWords', 'status', 'rows', 'createdAt', 'updatedAt']) &&
+                         isValidInvoice(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+        allow update: if isOwner(adminUid) &&
+                         isValidId(invoiceId) &&
+                         isValidInvoice(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['invoiceNumber', 'invoiceNumberFormatted', 'companyId', 'companyTitle', 'companyAddress', 'companyPhone', 'companySignature', 'invoiceDate', 'partyId', 'partyName', 'partyAddress', 'partyPhone', 'showTaxAndCompliance', 'gstin', 'partyGstin', 'eWayBillSummary', 'challanSummary', 'tollPermitPaise', 'gstPercent', 'gstAmountPaise', 'subtotalPaise', 'totalPaise', 'paidPaise', 'amountInWords', 'status', 'rows', 'updatedAt']);
+        allow delete: if isOwner(adminUid) && isValidId(invoiceId);
+      }
+
+      match /payments/{paymentId} {
+        allow get, list: if isOwner(adminUid);
+        allow create: if isOwner(adminUid) &&
+                         isValidId(paymentId) &&
+                         incoming().keys().hasAll(['partyId', 'partyName', 'companyId', 'amountPaise', 'paymentDate', 'mode', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['partyId', 'partyName', 'invoiceId', 'companyId', 'amountPaise', 'paymentDate', 'mode', 'referenceNote', 'createdAt', 'updatedAt']) &&
+                         isValidPayment(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+        allow update: if isOwner(adminUid) &&
+                         isValidId(paymentId) &&
+                         isValidPayment(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['partyId', 'partyName', 'invoiceId', 'companyId', 'amountPaise', 'paymentDate', 'mode', 'referenceNote', 'updatedAt']);
+        allow delete: if isOwner(adminUid) && isValidId(paymentId);
+      }
+    }
+
+    // --- Driver Restricted Trips (Zero financial / billing data) ---
+    match /driverTrips/{tripId} {
+      function isAssignedDriver() {
+        return isSignedIn() && (
+          (existing().driverUid != '' && existing().driverUid == request.auth.uid) ||
+          (isVerifiedEmail() && existing().driverEmail != '' && existing().driverEmail == request.auth.token.email) ||
+          (isVerifiedPhone() && existing().driverPhone != '' && existing().driverPhone == request.auth.token.phone_number)
+        );
+      }
+
+      allow get: if isSignedIn() &&
+                    isValidId(tripId) &&
+                    (existing().adminUid == request.auth.uid || isAssignedDriver());
+
+      allow list: if isSignedIn() && (
+        resource.data.adminUid == request.auth.uid ||
+        (resource.data.driverUid != '' && resource.data.driverUid == request.auth.uid) ||
+        (isVerifiedEmail() && resource.data.driverEmail != '' && resource.data.driverEmail == request.auth.token.email) ||
+        (isVerifiedPhone() && resource.data.driverPhone != '' && resource.data.driverPhone == request.auth.token.phone_number)
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(tripId) &&
+                       incoming().adminUid == request.auth.uid &&
+                       incoming().keys().hasAll(['adminUid', 'bookingId', 'companyId', 'companyName', 'driverId', 'driverName', 'driverPhone', 'driverEmail', 'driverUid', 'tripDate', 'tripTime', 'pickupLocation', 'dropLocation', 'partyName', 'partyPhone', 'vehicleNumber', 'vehicleCategory', 'materialType', 'tripType', 'labourIncluded', 'labourCount', 'feraCount', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['adminUid', 'bookingId', 'companyId', 'companyName', 'driverId', 'driverName', 'driverPhone', 'driverEmail', 'driverUid', 'tripDate', 'tripTime', 'pickupLocation', 'dropLocation', 'partyName', 'partyPhone', 'vehicleNumber', 'vehicleCategory', 'materialType', 'eWayBillNumber', 'challanNumber', 'tripType', 'labourIncluded', 'labourCount', 'feraCount', 'status', 'createdAt', 'updatedAt']) &&
+                       isValidDriverTrip(incoming()) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       exists(/databases/$(database)/documents/workspaces/$(incoming().adminUid));
+
+      allow update: if isSignedIn() &&
+                       isValidId(tripId) &&
+                       isValidDriverTrip(incoming()) &&
+                       incoming().adminUid == existing().adminUid &&
+                       incoming().bookingId == existing().bookingId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       (
+                         (existing().adminUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['companyId', 'companyName', 'driverId', 'driverName', 'driverPhone', 'driverEmail', 'driverUid', 'tripDate', 'tripTime', 'pickupLocation', 'dropLocation', 'partyName', 'partyPhone', 'vehicleNumber', 'vehicleCategory', 'materialType', 'eWayBillNumber', 'challanNumber', 'tripType', 'labourIncluded', 'labourCount', 'feraCount', 'status', 'updatedAt']))
+                         ||
+                         (isAssignedDriver() &&
+                          existing().status != 'COMPLETED' &&
+                          ((existing().status == 'PENDING' && incoming().status == 'STARTED') ||
+                           (existing().status == 'STARTED' && incoming().status == 'COMPLETED')) &&
+                          (incoming().driverUid == existing().driverUid || (existing().driverUid == '' && incoming().driverUid == request.auth.uid)) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'driverUid', 'updatedAt']))
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidId(tripId) &&
+                       existing().adminUid == request.auth.uid;
+    }
+
+    // --- POD / Challan / Expense Receipt Photo Attachments (Offline-queued & Cloud-synced) ---
+    match /tripAttachments/{attachmentId} {
+      function isAttachmentAdmin(data) {
+        return isSignedIn() && data.adminUid == request.auth.uid;
+      }
+
+      function isAttachmentDriver(data) {
+        return isSignedIn() && (
+          data.uploadedByUid == request.auth.uid ||
+          (data.driverUid != '' && data.driverUid == request.auth.uid) ||
+          (isVerifiedEmail() && data.driverEmail != '' && data.driverEmail == request.auth.token.email) ||
+          (isVerifiedPhone() && data.driverPhone != '' && data.driverPhone == request.auth.token.phone_number)
+        );
+      }
+
+      function canDriverAttachToTrip(data) {
+        return data.tripId != '' &&
+               exists(/databases/$(database)/documents/driverTrips/$(data.tripId)) &&
+               get(/databases/$(database)/documents/driverTrips/$(data.tripId)).data.adminUid == data.adminUid &&
+               (
+                 get(/databases/$(database)/documents/driverTrips/$(data.tripId)).data.driverUid == request.auth.uid ||
+                 (isVerifiedEmail() &&
+                  get(/databases/$(database)/documents/driverTrips/$(data.tripId)).data.driverEmail != '' &&
+                  get(/databases/$(database)/documents/driverTrips/$(data.tripId)).data.driverEmail == request.auth.token.email) ||
+                 (isVerifiedPhone() &&
+                  get(/databases/$(database)/documents/driverTrips/$(data.tripId)).data.driverPhone != '' &&
+                  get(/databases/$(database)/documents/driverTrips/$(data.tripId)).data.driverPhone == request.auth.token.phone_number)
+               );
+      }
+
+      allow get: if isSignedIn() &&
+                    isValidId(attachmentId) &&
+                    (isAttachmentAdmin(existing()) || isAttachmentDriver(existing()));
+
+      allow list: if isSignedIn() && (
+        resource.data.adminUid == request.auth.uid ||
+        resource.data.uploadedByUid == request.auth.uid ||
+        (resource.data.driverUid != '' && resource.data.driverUid == request.auth.uid) ||
+        (isVerifiedEmail() && resource.data.driverEmail != '' && resource.data.driverEmail == request.auth.token.email) ||
+        (isVerifiedPhone() && resource.data.driverPhone != '' && resource.data.driverPhone == request.auth.token.phone_number)
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(attachmentId) &&
+                       incoming().uploadedByUid == request.auth.uid &&
+                       incoming().keys().hasAll(['adminUid', 'tripId', 'bookingId', 'partyName', 'companyId', 'category', 'imageBase64', 'uploadedByRole', 'uploadedByUid', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['adminUid', 'tripId', 'bookingId', 'partyId', 'partyName', 'driverEmail', 'driverPhone', 'driverUid', 'companyId', 'category', 'caption', 'amountPaise', 'imageBase64', 'uploadedByRole', 'uploadedByUid', 'createdAt', 'updatedAt']) &&
+                       isValidTripAttachment(incoming()) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       (
+                         (incoming().uploadedByRole == 'ADMIN' && incoming().adminUid == request.auth.uid && exists(/databases/$(database)/documents/workspaces/$(incoming().adminUid)))
+                         ||
+                         (incoming().uploadedByRole == 'DRIVER' && canDriverAttachToTrip(incoming()))
+                       );
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() &&
+                       isValidId(attachmentId) &&
+                       (existing().adminUid == request.auth.uid || existing().uploadedByUid == request.auth.uid);
+    }
+  }
+}
