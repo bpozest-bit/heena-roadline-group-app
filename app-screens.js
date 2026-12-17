@@ -12,6 +12,7 @@
     bookingStatusFilter: 'ALL',
     bookingSearch: '',
     partySearch: '',
+    vehicleSearch: '',
     fleetTab: 'vehicles', // vehicles | categories | drivers
     reportPeriod: 'DAILY', // DAILY | MONTHLY | ANNUAL
     syncStatus: navigator.onLine ? 'saved' : 'offline',
@@ -472,7 +473,9 @@
         </div>
 
         <div class="row-wrap small muted">
-          <span>${esc(b.vehicleNumber || 'No Vehicle')} (${esc(b.vehicleCategory || '-')})</span>
+          <button type="button" class="chip" style="min-height:30px;padding:3px 10px;font-size:12px" data-quick-veh="${esc(b.id)}" title="Edit vehicle number">
+            🚛 ${esc(b.vehicleNumber || 'Set Vehicle')} (${esc(b.vehicleCategory || '-')}) ✎
+          </button>
           ${b.driverName ? `<span>• Driver: <strong>${esc(b.driverName)}</strong></span>` : ''}
           ${
             isTaxi
@@ -550,6 +553,12 @@
         C.openWhatsApp(b.driverPhone || '', C.buildDriverWhatsAppMessage(b, cfg));
       };
     });
+    root.querySelectorAll('[data-quick-veh]').forEach(btn => {
+      btn.onclick = () => {
+        const b = UI.state.bookings.find(x => x.id === btn.getAttribute('data-quick-veh'));
+        if (b) openQuickBookingVehicleModal(b);
+      };
+    });
     root.querySelectorAll('[data-edit-booking]').forEach(btn => {
       btn.onclick = () => {
         const b = UI.state.bookings.find(x => x.id === btn.getAttribute('data-edit-booking'));
@@ -565,6 +574,79 @@
         toast('Booking deleted');
       };
     });
+  }
+
+  function openQuickBookingVehicleModal(booking) {
+    openModal(
+      `Edit Vehicle Number — ${booking.partyName || 'Booking'}`,
+      `
+        <div class="field">
+          <label class="field-label">Pick Saved Vehicle</label>
+          <select class="select" id="qvSelect">
+            <option value="">-- Enter / Edit Manually --</option>
+            ${UI.state.vehicles.map(v => `<option value="${esc(v.id)}" ${booking.vehicleNumber === v.number ? 'selected' : ''}>${esc(v.number)} (${esc(v.category)})</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label class="field-label">Vehicle Number *</label>
+          <input class="input" id="qvNum" value="${esc(booking.vehicleNumber)}" placeholder="GJ01XX1234" />
+        </div>
+        <div class="field">
+          <label class="field-label">Vehicle Category</label>
+          <select class="select" id="qvCat">
+            ${UI.state.categories.map(cat => `<option value="${esc(cat.name)}" ${booking.vehicleCategory === cat.name ? 'selected' : ''}>${esc(cat.name)}</option>`).join('')}
+          </select>
+        </div>
+        <label class="row" style="cursor:pointer">
+          <input type="checkbox" id="qvSaveFleet" checked />
+          <span class="small bold">Save vehicle number to Fleet if not listed</span>
+        </label>
+      `,
+      `<button class="btn btn-outline" id="qvCancel">Cancel</button>
+       <button class="btn btn-primary" id="qvSave">Save Vehicle Number</button>`,
+      root => {
+        const numInput = root.querySelector('#qvNum');
+        numInput.oninput = () => {
+          numInput.value = numInput.value.toUpperCase();
+        };
+        root.querySelector('#qvSelect').onchange = e => {
+          const v = UI.state.vehicles.find(x => x.id === e.target.value);
+          if (v) {
+            numInput.value = v.number;
+            root.querySelector('#qvCat').value = v.category;
+          }
+        };
+        root.querySelector('#qvCancel').onclick = closeModal;
+        root.querySelector('#qvSave').onclick = () => {
+          const newNum = numInput.value.trim().toUpperCase();
+          const newCat = root.querySelector('#qvCat').value;
+          if (!newNum) {
+            toast('Please enter a vehicle number');
+            return;
+          }
+          let matched = UI.state.vehicles.find(v => v.number.toUpperCase() === newNum);
+          if (!matched && root.querySelector('#qvSaveFleet').checked) {
+            matched = {
+              id: C.uid('veh'),
+              companyId: booking.companyId || 'HEENA_ROADWAYS',
+              number: newNum,
+              category: newCat,
+              defaultDriverId: booking.driverId || '',
+              status: 'ACTIVE',
+              notes: ''
+            };
+            UI.state.vehicles.push(matched);
+          }
+          booking.vehicleId = matched ? matched.id : '';
+          booking.vehicleNumber = newNum;
+          booking.vehicleCategory = newCat;
+          booking.updatedAt = Date.now();
+          closeModal();
+          commit();
+          toast(`Vehicle updated: ${newNum}`);
+        };
+      }
+    );
   }
 
   function bindBookingsEvents(root) {
@@ -771,6 +853,10 @@
             </select>
           </div>
         </div>
+        <label class="row" style="cursor:pointer">
+          <input type="checkbox" id="bkSaveVehToFleet" checked />
+          <span class="small muted">Auto-save new vehicle number to Fleet</span>
+        </label>
 
         <div class="grid-2">
           <div class="field"><label class="field-label">Fare (Rs)</label><input class="input" id="bkFareRs" type="number" min="0" value="${fareSplit.rs}" /></div>
@@ -851,7 +937,11 @@
             model.labourChargePaise = C.paiseFromRsPs(g('bkLabRs')?.value, g('bkLabPs')?.value);
           }
           model.vehicleCategory = g('bkCat').value;
-          model.vehicleNumber = g('bkVehNum').value.toUpperCase();
+          const rawVehNum = g('bkVehNum').value.toUpperCase();
+          if (g('bkVehNum').value !== rawVehNum) g('bkVehNum').value = rawVehNum;
+          model.vehicleNumber = rawVehNum.trim();
+          const matchedVeh = UI.state.vehicles.find(v => v.number.toUpperCase() === model.vehicleNumber);
+          model.vehicleId = matchedVeh ? matchedVeh.id : '';
           model.driverId = g('bkDriverSelect').value;
           const drv = UI.state.drivers.find(d => d.id === model.driverId);
           if (drv) {
@@ -986,6 +1076,24 @@
             }
           }
           model.updatedAt = Date.now();
+          if (model.vehicleNumber && root.querySelector('#bkSaveVehToFleet')?.checked) {
+            const existsVeh = UI.state.vehicles.find(v => v.number.toUpperCase() === model.vehicleNumber);
+            if (!existsVeh) {
+              const newVeh = {
+                id: C.uid('veh'),
+                companyId: model.companyId || 'HEENA_ROADWAYS',
+                number: model.vehicleNumber,
+                category: model.vehicleCategory,
+                defaultDriverId: model.driverId || '',
+                status: 'ACTIVE',
+                notes: ''
+              };
+              UI.state.vehicles.push(newVeh);
+              model.vehicleId = newVeh.id;
+            } else {
+              model.vehicleId = existsVeh.id;
+            }
+          }
           if (isNew) {
             UI.state.bookings.push(model);
             UI.state.drafts.booking = null;
@@ -1776,24 +1884,46 @@
 
     let body = '';
     if (UI.fleetTab === 'vehicles') {
-      body = UI.state.vehicles.length === 0
-        ? `<div class="card muted" style="text-align:center;padding:24px">${esc(C.t(L, 'noVehiclesYet'))}</div>`
-        : UI.state.vehicles
-            .map(v => {
-              const drv = UI.state.drivers.find(d => d.id === v.defaultDriverId);
-              return `
-              <div class="card row-between">
-                <div>
-                  <div class="row-wrap">${companyBadge(v.companyId)} <strong style="font-size:16px">${esc(v.number)}</strong></div>
-                  <div class="small muted">${esc(v.category)} ${drv ? `• Driver: ${esc(drv.name)}` : ''}</div>
-                </div>
-                <div class="row">
-                  <button class="icon-btn" data-edit-veh="${esc(v.id)}">${C.icon('edit')}</button>
-                  <button class="icon-btn" style="color:var(--error)" data-del-veh="${esc(v.id)}">${C.icon('trash')}</button>
-                </div>
-              </div>`;
-            })
-            .join('');
+      const vq = UI.vehicleSearch.trim().toLowerCase();
+      const filteredVehicles = UI.state.vehicles
+        .filter(v => UI.companyFilter === 'ALL' || v.companyId === UI.companyFilter)
+        .filter(v => {
+          if (!vq) return true;
+          const drv = UI.state.drivers.find(d => d.id === v.defaultDriverId);
+          return [v.number, v.category, v.notes, drv ? drv.name : '']
+            .filter(Boolean)
+            .some(s => s.toLowerCase().includes(vq));
+        });
+
+      body = `
+        <input class="input" id="vehicleSearchInput" type="search" placeholder="Search vehicle number, category, driver..." value="${esc(UI.vehicleSearch)}" />
+        ${renderCompanyChips(UI.companyFilter, 'data-veh-comp')}
+        ${
+          filteredVehicles.length === 0
+            ? `<div class="card muted" style="text-align:center;padding:24px">${esc(C.t(L, 'noVehiclesYet'))}</div>`
+            : filteredVehicles
+                .map(v => {
+                  const drv = UI.state.drivers.find(d => d.id === v.defaultDriverId);
+                  const isMaint = v.status === 'MAINTENANCE';
+                  return `
+                  <div class="card card-clickable row-between" data-edit-veh="${esc(v.id)}">
+                    <div class="flex-1">
+                      <div class="row-wrap">
+                        ${companyBadge(v.companyId)}
+                        <strong style="font-size:16px">${esc(v.number)}</strong>
+                        <span class="status-badge ${isMaint ? 'status-PENDING' : 'status-COMPLETED'}">${isMaint ? 'Maintenance' : 'Active'}</span>
+                      </div>
+                      <div class="small muted">${esc(v.category)} ${drv ? `• Driver: ${esc(drv.name)}` : ''}${v.notes ? ` • ${esc(v.notes)}` : ''}</div>
+                    </div>
+                    <div class="row">
+                      <button type="button" class="btn btn-outline btn-sm" data-edit-veh="${esc(v.id)}">${C.icon('edit')} Edit</button>
+                      <button type="button" class="icon-btn" style="color:var(--error)" data-del-veh="${esc(v.id)}">${C.icon('trash')}</button>
+                    </div>
+                  </div>`;
+                })
+                .join('')
+        }
+      `;
     } else if (UI.fleetTab === 'categories') {
       body = UI.state.categories
         .map(
@@ -1818,7 +1948,7 @@
                 <div class="row-between">
                   <div>
                     <div class="bold" style="font-size:16px">${esc(d.name)}</div>
-                    <div class="small muted">${esc(d.phone || '')} ${d.email ? `• ${esc(d.email)}` : ''}</div>
+                    <div class="small muted">${esc(d.phone || '')} ${d.email ? `• ${esc(d.email)}` : ''}${d.defaultVehicleNumber ? ` • 🚛 ${esc(d.defaultVehicleNumber)}` : ''}</div>
                   </div>
                   <div class="row">
                     <button class="icon-btn" data-edit-drv="${esc(d.id)}">${C.icon('edit')}</button>
@@ -1862,6 +1992,24 @@
   }
 
   function bindFleetEvents(root) {
+    const vSearch = root.querySelector('#vehicleSearchInput');
+    if (vSearch) {
+      vSearch.oninput = () => {
+        UI.vehicleSearch = vSearch.value;
+        render();
+        const next = document.getElementById('vehicleSearchInput');
+        if (next) {
+          next.focus();
+          next.setSelectionRange(next.value.length, next.value.length);
+        }
+      };
+    }
+    root.querySelectorAll('[data-veh-comp]').forEach(btn => {
+      btn.onclick = () => {
+        UI.companyFilter = btn.getAttribute('data-veh-comp');
+        render();
+      };
+    });
     root.querySelectorAll('[data-ftab]').forEach(btn => {
       btn.onclick = () => {
         UI.fleetTab = btn.getAttribute('data-ftab');
@@ -1874,12 +2022,19 @@
       else openDriverModal(null);
     };
     root.querySelectorAll('[data-edit-veh]').forEach(b => {
-      b.onclick = () => openVehicleModal(UI.state.vehicles.find(v => v.id === b.getAttribute('data-edit-veh')));
+      b.onclick = e => {
+        e.stopPropagation();
+        const v = UI.state.vehicles.find(x => x.id === b.getAttribute('data-edit-veh'));
+        if (v) openVehicleModal(v);
+      };
     });
     root.querySelectorAll('[data-del-veh]').forEach(b => {
-      b.onclick = () => {
+      b.onclick = e => {
+        e.stopPropagation();
+        if (!global.confirm('Delete this vehicle?')) return;
         UI.state.vehicles = UI.state.vehicles.filter(v => v.id !== b.getAttribute('data-del-veh'));
         commit();
+        toast('Vehicle deleted');
       };
     });
     root.querySelectorAll('[data-del-cat]').forEach(b => {
@@ -1893,8 +2048,10 @@
     });
     root.querySelectorAll('[data-del-drv]').forEach(b => {
       b.onclick = () => {
+        if (!global.confirm('Delete this driver?')) return;
         UI.state.drivers = UI.state.drivers.filter(d => d.id !== b.getAttribute('data-del-drv'));
         commit();
+        toast('Driver deleted');
       };
     });
     root.querySelectorAll('[data-att-drv]').forEach(b => {
@@ -1907,36 +2064,100 @@
   }
 
   function openVehicleModal(existing) {
-    const v = existing ? { ...existing } : { id: C.uid('veh'), companyId: 'HEENA_ROADWAYS', number: '', category: UI.state.categories[0].name, defaultDriverId: '' };
+    const oldNumber = existing ? String(existing.number || '').trim().toUpperCase() : '';
+    const defaultCat = (UI.state.categories[0] && UI.state.categories[0].name) || '3-Wheeler';
+    const v = existing
+      ? { status: 'ACTIVE', notes: '', ...existing }
+      : {
+          id: C.uid('veh'),
+          companyId: UI.companyFilter !== 'ALL' ? UI.companyFilter : 'HEENA_ROADWAYS',
+          number: '',
+          category: defaultCat,
+          defaultDriverId: '',
+          status: 'ACTIVE',
+          notes: ''
+        };
     openModal(
-      existing ? 'Edit Vehicle' : 'Add Vehicle',
+      existing ? `Edit Vehicle (${oldNumber})` : 'Add Vehicle',
       `
         <div class="field"><label class="field-label">Company</label>
           <select class="select" id="vehComp">${C.COMPANY_IDS.map(cid => `<option value="${cid}" ${v.companyId === cid ? 'selected' : ''}>${esc(companyShort(cid))}</option>`).join('')}</select>
         </div>
         <div class="field"><label class="field-label">Vehicle Number *</label><input class="input" id="vehNum" value="${esc(v.number)}" placeholder="GJ01AB1234" /></div>
-        <div class="field"><label class="field-label">Category</label>
-          <select class="select" id="vehCat">${UI.state.categories.map(c => `<option value="${esc(c.name)}" ${v.category === c.name ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+        <div class="grid-2">
+          <div class="field"><label class="field-label">Category</label>
+            <select class="select" id="vehCat">${UI.state.categories.map(c => `<option value="${esc(c.name)}" ${v.category === c.name ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+          </div>
+          <div class="field"><label class="field-label">Status</label>
+            <select class="select" id="vehStatus">
+              <option value="ACTIVE" ${v.status !== 'MAINTENANCE' ? 'selected' : ''}>Active</option>
+              <option value="MAINTENANCE" ${v.status === 'MAINTENANCE' ? 'selected' : ''}>Maintenance</option>
+            </select>
+          </div>
         </div>
         <div class="field"><label class="field-label">Default Driver</label>
           <select class="select" id="vehDrv"><option value="">-- None --</option>${UI.state.drivers.map(d => `<option value="${esc(d.id)}" ${v.defaultDriverId === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>
         </div>
+        <div class="field"><label class="field-label">Notes (optional)</label><input class="input" id="vehNotes" value="${esc(v.notes || '')}" placeholder="Permit / Insurance / Model notes" /></div>
+        ${
+          existing
+            ? `<label class="row" style="cursor:pointer">
+                 <input type="checkbox" id="vehSyncBookings" checked />
+                 <span class="small bold">Update vehicle number on existing bookings & drivers</span>
+               </label>`
+            : ''
+        }
       `,
-      `<button class="btn btn-outline" id="vehCancel">Cancel</button><button class="btn btn-primary" id="vehSave">Save Vehicle</button>`,
+      `<button class="btn btn-outline" id="vehCancel">Cancel</button><button class="btn btn-primary" id="vehSave">${existing ? 'Update & Save Vehicle' : 'Save Vehicle'}</button>`,
       root => {
+        const numInput = root.querySelector('#vehNum');
+        numInput.oninput = () => {
+          numInput.value = numInput.value.toUpperCase();
+        };
         root.querySelector('#vehCancel').onclick = closeModal;
         root.querySelector('#vehSave').onclick = () => {
+          const newNumber = numInput.value.trim().toUpperCase();
+          if (newNumber.length < 2) {
+            toast('Please enter a valid vehicle number');
+            return;
+          }
+          const dup = UI.state.vehicles.find(x => x.id !== v.id && String(x.number || '').trim().toUpperCase() === newNumber);
+          if (dup) {
+            toast(`Vehicle ${newNumber} already exists`);
+            return;
+          }
           v.companyId = root.querySelector('#vehComp').value;
-          v.number = root.querySelector('#vehNum').value.trim().toUpperCase();
+          v.number = newNumber;
           v.category = root.querySelector('#vehCat').value;
+          v.status = root.querySelector('#vehStatus').value;
           v.defaultDriverId = root.querySelector('#vehDrv').value;
-          if (!v.number) { toast('Vehicle number required'); return; }
+          v.notes = root.querySelector('#vehNotes').value.trim();
+
           if (existing) {
             const i = UI.state.vehicles.findIndex(x => x.id === v.id);
             if (i >= 0) UI.state.vehicles[i] = v;
-          } else UI.state.vehicles.push(v);
+            const syncAll = root.querySelector('#vehSyncBookings')?.checked;
+            if (syncAll && oldNumber && oldNumber !== newNumber) {
+              UI.state.bookings.forEach(bk => {
+                if (bk.vehicleId === v.id || String(bk.vehicleNumber || '').trim().toUpperCase() === oldNumber) {
+                  bk.vehicleId = v.id;
+                  bk.vehicleNumber = newNumber;
+                  bk.vehicleCategory = v.category;
+                }
+              });
+              UI.state.drivers.forEach(dr => {
+                if (dr.defaultVehicleId === v.id || String(dr.defaultVehicleNumber || '').trim().toUpperCase() === oldNumber) {
+                  dr.defaultVehicleId = v.id;
+                  dr.defaultVehicleNumber = newNumber;
+                }
+              });
+            }
+          } else {
+            UI.state.vehicles.push(v);
+          }
           closeModal();
           commit();
+          toast(existing ? `Vehicle ${newNumber} updated & saved` : `Vehicle ${newNumber} saved`);
         };
       }
     );
@@ -1962,7 +2183,9 @@
   }
 
   function openDriverModal(existing) {
-    const d = existing ? { ...existing } : { id: C.uid('drv'), name: '', phone: '', email: '', dailyWagePaise: 50000, perTripCommissionPaise: 0 };
+    const d = existing
+      ? { defaultVehicleId: '', defaultVehicleNumber: '', ...existing }
+      : { id: C.uid('drv'), name: '', phone: '', email: '', defaultVehicleId: '', defaultVehicleNumber: '', dailyWagePaise: 50000, perTripCommissionPaise: 0 };
     openModal(
       existing ? 'Edit Driver' : 'Add Driver',
       `
@@ -1970,17 +2193,35 @@
         <div class="field"><label class="field-label">Mobile Number *</label><input class="input" id="drvPhone" type="tel" value="${esc(d.phone)}" /></div>
         <div class="field"><label class="field-label">Email (optional)</label><input class="input" id="drvEmail" type="email" value="${esc(d.email)}" /></div>
         <div class="grid-2">
+          <div class="field"><label class="field-label">Saved Vehicle</label>
+            <select class="select" id="drvVehSel">
+              <option value="">-- Custom --</option>
+              ${UI.state.vehicles.map(v => `<option value="${esc(v.id)}" ${d.defaultVehicleNumber === v.number ? 'selected' : ''}>${esc(v.number)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field"><label class="field-label">Default Vehicle No.</label><input class="input" id="drvVehNum" value="${esc(d.defaultVehicleNumber || '')}" placeholder="GJ01XX1234" /></div>
+        </div>
+        <div class="grid-2">
           <div class="field"><label class="field-label">Daily Wage (Rs)</label><input class="input" id="drvWage" type="number" min="0" value="${Math.floor((d.dailyWagePaise || 0) / 100)}" /></div>
           <div class="field"><label class="field-label">Commission / Trip (Rs)</label><input class="input" id="drvComm" type="number" min="0" value="${Math.floor((d.perTripCommissionPaise || 0) / 100)}" /></div>
         </div>
       `,
       `<button class="btn btn-outline" id="drvCancel">Cancel</button><button class="btn btn-primary" id="drvSave">Save Driver</button>`,
       root => {
+        const vehInput = root.querySelector('#drvVehNum');
+        vehInput.oninput = () => { vehInput.value = vehInput.value.toUpperCase(); };
+        root.querySelector('#drvVehSel').onchange = e => {
+          const v = UI.state.vehicles.find(x => x.id === e.target.value);
+          if (v) vehInput.value = v.number;
+        };
         root.querySelector('#drvCancel').onclick = closeModal;
         root.querySelector('#drvSave').onclick = () => {
           d.name = root.querySelector('#drvName').value.trim();
           d.phone = root.querySelector('#drvPhone').value.trim();
           d.email = root.querySelector('#drvEmail').value.trim();
+          d.defaultVehicleNumber = vehInput.value.trim().toUpperCase();
+          const mv = UI.state.vehicles.find(v => v.number.toUpperCase() === d.defaultVehicleNumber);
+          d.defaultVehicleId = mv ? mv.id : '';
           d.dailyWagePaise = (parseInt(root.querySelector('#drvWage').value || '0', 10) || 0) * 100;
           d.perTripCommissionPaise = (parseInt(root.querySelector('#drvComm').value || '0', 10) || 0) * 100;
           if (!d.name) { toast('Driver name required'); return; }
@@ -1990,6 +2231,7 @@
           } else UI.state.drivers.push(d);
           closeModal();
           commit();
+          toast('Driver saved');
         };
       }
     );
