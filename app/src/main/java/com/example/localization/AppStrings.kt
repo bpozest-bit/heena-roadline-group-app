@@ -139,7 +139,13 @@ data class LocalizedStrings(
     val signInWithGmail: String,
     val linkedAccountsTitle: String,
     val linkMobileAction: String,
-    val linkGmailAction: String
+    val linkGmailAction: String,
+    val adminPinLoginTitle: String,
+    val adminPinLabel: String,
+    val unlockAdminLabel: String,
+    val wrongPinError: String,
+    val changeAdminPinTitle: String,
+    val changePinAction: String
 )
 
 fun stringsFor(language: AppLanguage): LocalizedStrings = when (language) {
@@ -274,7 +280,13 @@ fun stringsFor(language: AppLanguage): LocalizedStrings = when (language) {
         signInWithGmail = "Continue with Gmail (Google)",
         linkedAccountsTitle = "Login Methods (Mobile & Gmail)",
         linkMobileAction = "Link Mobile Number",
-        linkGmailAction = "Link Gmail Account"
+        linkGmailAction = "Link Gmail Account",
+        adminPinLoginTitle = "Admin Login (PIN · No OTP)",
+        adminPinLabel = "4-Digit Admin PIN",
+        unlockAdminLabel = "Unlock Admin (No OTP)",
+        wrongPinError = "Incorrect Admin PIN. Please try again.",
+        changeAdminPinTitle = "Admin Quick PIN",
+        changePinAction = "Change Admin PIN"
     )
 
     AppLanguage.HI -> LocalizedStrings(
@@ -408,7 +420,13 @@ fun stringsFor(language: AppLanguage): LocalizedStrings = when (language) {
         signInWithGmail = "Gmail (Google) से लॉगिन करें",
         linkedAccountsTitle = "लॉगिन विकल्प (मोबाइल और Gmail)",
         linkMobileAction = "मोबाइल नंबर जोड़ें",
-        linkGmailAction = "Gmail जोड़ें"
+        linkGmailAction = "Gmail जोड़ें",
+        adminPinLoginTitle = "एडमिन लॉगिन (PIN · बिना OTP)",
+        adminPinLabel = "4 अंकों का एडमिन PIN",
+        unlockAdminLabel = "एडमिन खोलें (बिना OTP)",
+        wrongPinError = "गलत एडमिन PIN। कृपया दोबारा प्रयास करें।",
+        changeAdminPinTitle = "एडमिन क्विक PIN",
+        changePinAction = "एडमिन PIN बदलें"
     )
 
     AppLanguage.GU -> LocalizedStrings(
@@ -542,7 +560,13 @@ fun stringsFor(language: AppLanguage): LocalizedStrings = when (language) {
         signInWithGmail = "Gmail (Google) થી લોગિન કરો",
         linkedAccountsTitle = "લોગિન વિકલ્પો (મોબાઈલ અને Gmail)",
         linkMobileAction = "મોબાઈલ નંબર લિંક કરો",
-        linkGmailAction = "Gmail એકાઉન્ટ લિંક કરો"
+        linkGmailAction = "Gmail એકાઉન્ટ લિંક કરો",
+        adminPinLoginTitle = "એડમિન લોગિન (PIN · OTP વગર)",
+        adminPinLabel = "4 અંકનો એડમિન PIN",
+        unlockAdminLabel = "એડમિન ખોલો (OTP વગર)",
+        wrongPinError = "ખોટો એડમિન PIN. કૃપા કરીને ફરી પ્રયાસ કરો.",
+        changeAdminPinTitle = "એડમિન ક્વિક PIN",
+        changePinAction = "એડમિન PIN બદલો"
     )
 }
 

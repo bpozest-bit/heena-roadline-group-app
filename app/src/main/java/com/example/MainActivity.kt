@@ -146,9 +146,14 @@ private fun HeenaRoadlineApp(isWideScreen: Boolean) {
     val strings = remember(language) { stringsFor(language) }
 
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    var adminUnlockedByPin by remember { mutableStateOf(false) }
+
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
             currentUser = auth.currentUser
+            if (auth.currentUser == null) {
+                adminUnlockedByPin = false
+            }
         }
         Firebase.auth.addAuthStateListener(listener)
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
@@ -164,6 +169,11 @@ private fun HeenaRoadlineApp(isWideScreen: Boolean) {
                 onSelectLanguage = { lang ->
                     scope.launch { draftPrefs.setLanguage(lang) }
                 },
+                onVerifyAdminPin = { pin -> draftPrefs.verifyAdminPin(pin) },
+                onAdminPinUnlocked = {
+                    adminUnlockedByPin = true
+                    currentUser = Firebase.auth.currentUser
+                },
                 onAuthSuccess = {
                     currentUser = Firebase.auth.currentUser
                 }
@@ -176,7 +186,12 @@ private fun HeenaRoadlineApp(isWideScreen: Boolean) {
                     draftPrefs = draftPrefs,
                     credentialManager = credentialManager,
                     isWideScreen = isWideScreen,
-                    onSignedOut = { currentUser = null }
+                    adminUnlockedByPin = adminUnlockedByPin,
+                    onVerifyAdminPin = { pin -> draftPrefs.verifyAdminPin(pin) },
+                    onSignedOut = {
+                        adminUnlockedByPin = false
+                        currentUser = null
+                    }
                 )
             }
         }
@@ -190,18 +205,21 @@ private fun AuthenticatedWorkspaceShell(
     draftPrefs: DraftPreferences,
     credentialManager: CredentialManager,
     isWideScreen: Boolean,
+    adminUnlockedByPin: Boolean,
+    onVerifyAdminPin: suspend (String) -> Boolean,
     onSignedOut: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var resolvedRole by remember(user.uid) { mutableStateOf<UserRole?>(null) }
 
-    LaunchedEffect(user.uid, user.email, user.phoneNumber) {
+    LaunchedEffect(user.uid, user.email, user.phoneNumber, adminUnlockedByPin) {
         val email = user.email?.trim()?.lowercase().orEmpty()
         val phoneE164 = IndianCurrencyAndWords.normalizePhoneE164(user.phoneNumber.orEmpty())
         val adminPhones = setOf("+919328195924", "+919316053569", "+919512595924")
         val hasWorkspace = repository.getWorkspaceIfExists(user.uid) != null
         val hasDriverTrips = repository.hasAssignedDriverTrips(email, phoneE164, user.uid)
         resolvedRole = when {
+            adminUnlockedByPin -> UserRole.ADMIN
             hasWorkspace -> UserRole.ADMIN
             email == "bpozest@gmail.com" && user.isEmailVerified -> UserRole.ADMIN
             phoneE164 in adminPhones -> UserRole.ADMIN
@@ -209,6 +227,8 @@ private fun AuthenticatedWorkspaceShell(
             else -> UserRole.UNDECIDED
         }
     }
+
+    var showAdminPinPrompt by remember { mutableStateOf(false) }
 
     when (val role = resolvedRole) {
         null -> {
@@ -223,11 +243,21 @@ private fun AuthenticatedWorkspaceShell(
             ).joinToString(" · ")
             RoleSelectionScreen(
                 userEmail = contactSummary,
-                onSelectAdmin = { resolvedRole = UserRole.ADMIN },
+                onSelectAdmin = { showAdminPinPrompt = true },
                 onSelectDriver = { resolvedRole = UserRole.DRIVER },
                 onSelectLanguage = { lang -> scope.launch { draftPrefs.setLanguage(lang) } },
                 onSignOut = { signOut(credentialManager, scope, onSignedOut) }
             )
+            if (showAdminPinPrompt) {
+                AdminPinPromptDialog(
+                    onVerifyPin = onVerifyAdminPin,
+                    onVerified = {
+                        showAdminPinPrompt = false
+                        resolvedRole = UserRole.ADMIN
+                    },
+                    onDismiss = { showAdminPinPrompt = false }
+                )
+            }
         }
         UserRole.ADMIN -> {
             AdminRootShell(
@@ -323,6 +353,65 @@ private fun RoleSelectionScreen(
             }
         }
     }
+}
+
+@Composable
+private fun AdminPinPromptDialog(
+    onVerifyPin: suspend (String) -> Boolean,
+    onVerified: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val strings = LocalStrings.current
+    val scope = rememberCoroutineScope()
+    var pinInput by remember { mutableStateOf("") }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(strings.adminPinLoginTitle) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.material3.OutlinedTextField(
+                    value = pinInput,
+                    onValueChange = { pinInput = it.filter { ch -> ch.isDigit() }.take(4) },
+                    label = { Text(strings.adminPinLabel) },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword
+                    ),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("admin_pin_dialog_input")
+                )
+                if (errorText != null) {
+                    Text(
+                        text = errorText ?: "",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.Button(
+                onClick = {
+                    scope.launch {
+                        if (onVerifyPin(pinInput)) {
+                            onVerified()
+                        } else {
+                            errorText = strings.wrongPinError
+                        }
+                    }
+                },
+                enabled = pinInput.length == 4,
+                modifier = Modifier.testTag("admin_pin_dialog_confirm")
+            ) {
+                Text(strings.unlockAdminLabel)
+            }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) { Text(strings.cancel) }
+        }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

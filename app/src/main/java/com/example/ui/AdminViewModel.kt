@@ -437,6 +437,18 @@ class AdminViewModel(
         viewModelScope.launch { draftPrefs.setLanguage(lang) }
     }
 
+    fun updateAdminPin(
+        currentPin: String,
+        newPin: String,
+        onResult: (Result<Unit>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val res = draftPrefs.updateAdminPin(currentPin, newPin)
+            res.onSuccess { _snackbarMessage.value = "Admin PIN updated" }
+            onResult(res)
+        }
+    }
+
     fun setCompanyFilter(filter: String) {
         viewModelScope.launch { draftPrefs.setActiveCompany(filter) }
     }

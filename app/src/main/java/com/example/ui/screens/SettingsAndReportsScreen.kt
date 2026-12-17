@@ -71,6 +71,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.localization.LocalLanguage
@@ -117,6 +118,7 @@ fun SettingsAndReportsScreen(
     var linkedEmail by remember { mutableStateOf(Firebase.auth.currentUser?.email.orEmpty()) }
     var linkedPhone by remember { mutableStateOf(Firebase.auth.currentUser?.phoneNumber.orEmpty()) }
     var showLinkPhoneDialog by remember { mutableStateOf(false) }
+    var showChangePinDialog by remember { mutableStateOf(false) }
 
     val report = remember(bookings, payments, invoices, reportPeriod) {
         viewModel.computeReport(bookings, payments, invoices, reportPeriod)
@@ -212,6 +214,25 @@ fun SettingsAndReportsScreen(
                                 }
                             } else {
                                 Icon(Icons.Default.CheckCircle, contentDescription = "Linked", tint = Color(0xFF16A34A))
+                            }
+                        }
+
+                        HorizontalDivider(thickness = 0.5.dp)
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(strings.changeAdminPinTitle, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text("****", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            OutlinedButton(
+                                onClick = { showChangePinDialog = true },
+                                modifier = Modifier.testTag("change_admin_pin_btn")
+                            ) {
+                                Text(strings.changePinAction)
                             }
                         }
                     }
@@ -397,6 +418,73 @@ fun SettingsAndReportsScreen(
             onDismiss = { showLinkPhoneDialog = false }
         )
     }
+
+    if (showChangePinDialog) {
+        ChangeAdminPinDialog(
+            onSavePin = { cur, next, cb -> viewModel.updateAdminPin(cur, next, cb) },
+            onDone = { showChangePinDialog = false },
+            onDismiss = { showChangePinDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun ChangeAdminPinDialog(
+    onSavePin: (currentPin: String, newPin: String, onResult: (Result<Unit>) -> Unit) -> Unit,
+    onDone: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val strings = LocalStrings.current
+    var currentPin by remember { mutableStateOf("") }
+    var newPin by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(strings.changePinAction) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = currentPin,
+                    onValueChange = { currentPin = it.filter { ch -> ch.isDigit() }.take(4) },
+                    label = { Text("Current PIN") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = newPin,
+                    onValueChange = { newPin = it.filter { ch -> ch.isDigit() }.take(4) },
+                    label = { Text("New 4-Digit PIN") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (errorMsg != null) {
+                    Text(
+                        text = errorMsg ?: "",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    errorMsg = null
+                    onSavePin(currentPin, newPin) { res ->
+                        res.onSuccess { onDone() }
+                            .onFailure { errorMsg = it.localizedMessage ?: strings.wrongPinError }
+                    }
+                },
+                enabled = currentPin.length == 4 && newPin.length == 4
+            ) { Text(strings.save) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(strings.cancel) } }
+    )
 }
 
 @Composable

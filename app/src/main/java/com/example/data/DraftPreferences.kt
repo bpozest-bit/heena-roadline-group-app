@@ -9,9 +9,11 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AppLanguage
 import com.example.model.DEFAULT_VEHICLE_CATEGORIES
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "heena_roadline_prefs")
 
@@ -102,6 +104,19 @@ class DraftPreferences(private val context: Context) {
         val PARTY_DRAFT = stringPreferencesKey("party_draft_json")
         val PAYMENT_DRAFT = stringPreferencesKey("payment_draft_json")
         val INVOICE_DRAFT = stringPreferencesKey("invoice_draft_json")
+        val ADMIN_PIN_HASH = stringPreferencesKey("admin_pin_sha256")
+    }
+
+    companion object {
+        private const val PIN_SALT = "hrg_admin_pin_v1:"
+        private const val DEFAULT_ADMIN_PIN_HASH =
+            "5371de5b1d406bf5978a331510cd346ff1fa73461a8f481eff77bd06a72de9af"
+
+        private fun hashPin(pin: String): String {
+            val bytes = MessageDigest.getInstance("SHA-256")
+                .digest((PIN_SALT + pin.trim()).toByteArray(Charsets.UTF_8))
+            return bytes.joinToString("") { "%02x".format(it) }
+        }
     }
 
     val languageFlow: Flow<AppLanguage> = context.dataStore.data.map { prefs ->
@@ -246,6 +261,31 @@ class DraftPreferences(private val context: Context) {
         } catch (_: Exception) {
             InvoiceDraft()
         }
+    }
+
+    suspend fun verifyAdminPin(pin: String): Boolean {
+        val clean = pin.trim()
+        if (clean.length != 4 || !clean.all { it.isDigit() }) return false
+        val storedHex = context.dataStore.data.map { prefs ->
+            prefs[Keys.ADMIN_PIN_HASH] ?: DEFAULT_ADMIN_PIN_HASH
+        }.first()
+        val candidateHex = hashPin(clean)
+        return MessageDigest.isEqual(
+            storedHex.toByteArray(Charsets.UTF_8),
+            candidateHex.toByteArray(Charsets.UTF_8)
+        )
+    }
+
+    suspend fun updateAdminPin(currentPin: String, newPin: String): Result<Unit> {
+        val cleanNew = newPin.trim()
+        if (cleanNew.length != 4 || !cleanNew.all { it.isDigit() }) {
+            return Result.failure(IllegalArgumentException("PIN must be exactly 4 digits."))
+        }
+        if (!verifyAdminPin(currentPin)) {
+            return Result.failure(IllegalArgumentException("Current PIN is incorrect."))
+        }
+        context.dataStore.edit { it[Keys.ADMIN_PIN_HASH] = hashPin(cleanNew) }
+        return Result.success(Unit)
     }
 
     suspend fun setLanguage(language: AppLanguage) {

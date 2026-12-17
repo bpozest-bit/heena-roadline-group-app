@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -50,6 +51,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -65,6 +68,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -255,7 +259,8 @@ fun sendPhoneOtp(
     resendToken: PhoneAuthProvider.ForceResendingToken? = null,
     onCodeSent: (verificationId: String, token: PhoneAuthProvider.ForceResendingToken?, e164Phone: String) -> Unit,
     onAutoVerified: (PhoneAuthCredential) -> Unit,
-    onError: (String) -> Unit
+    onError: (String) -> Unit,
+    onProviderDisabled: () -> Unit = {}
 ) {
     val e164 = IndianCurrencyAndWords.normalizePhoneE164(phoneInput)
     if (e164.length < 10) {
@@ -273,14 +278,29 @@ fun sendPhoneOtp(
         }
 
         override fun onVerificationFailed(e: FirebaseException) {
-            Log.e("Auth", "Phone OTP failed", e)
+            val rawMsg = e.message.orEmpty()
+            val isDisabled = (e is FirebaseAuthException && e.errorCode == "ERROR_OPERATION_NOT_ALLOWED") ||
+                rawMsg.contains("17006") ||
+                rawMsg.contains("not allowed", ignoreCase = true) ||
+                rawMsg.contains("OPERATION_NOT_ALLOWED", ignoreCase = true)
+            val isIntegrityOrRecaptcha = rawMsg.contains("Integrity", ignoreCase = true) ||
+                rawMsg.contains("reCAPTCHA", ignoreCase = true) ||
+                rawMsg.contains("Play Store", ignoreCase = true)
+
+            Log.w("Auth", "Phone OTP unavailable (${e.javaClass.simpleName}): $rawMsg")
+
+            if (isDisabled) {
+                onProviderDisabled()
+            }
             val msg = when {
+                isDisabled ->
+                    "SMS OTP is not enabled yet in Firebase Console (Authentication → Sign-in method → Phone). Tap 'Continue with Gmail (Google)' to log in right now."
+                isIntegrityOrRecaptcha ->
+                    "Device verification (Play Integrity / reCAPTCHA) is unavailable on this device. Please use 'Continue with Gmail (Google)' to log in."
                 e is FirebaseTooManyRequestsException ->
-                    "Too many OTP attempts. Please wait a few minutes and try again."
+                    "Too many OTP attempts. Please wait a few minutes or sign in with Gmail."
                 e is FirebaseAuthInvalidCredentialsException ->
                     "Invalid mobile number format. Include 10 digits or +91."
-                e is FirebaseAuthException && e.errorCode == "ERROR_OPERATION_NOT_ALLOWED" ->
-                    "Mobile OTP is not enabled yet in Firebase Console (Authentication -> Sign-in method -> Phone)."
                 else -> e.localizedMessage ?: "Failed to send OTP."
             }
             onError(msg)
@@ -338,7 +358,7 @@ fun signInWithPhoneCredential(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e("Auth", "Phone OTP verification failed", e)
+            Log.w("Auth", "Phone OTP verification failed: ${e.message}")
             onError(e.localizedMessage ?: "Invalid or expired OTP.")
         }
     }
@@ -411,6 +431,8 @@ fun signOut(
 @Composable
 fun AuthScreen(
     onSelectLanguage: (AppLanguage) -> Unit,
+    onVerifyAdminPin: suspend (String) -> Boolean,
+    onAdminPinUnlocked: () -> Unit,
     onAuthSuccess: () -> Unit
 ) {
     val context = LocalContext.current
@@ -421,6 +443,10 @@ fun AuthScreen(
 
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    var adminPinInput by remember { mutableStateOf("") }
+    var failedPinAttempts by remember { mutableIntStateOf(0) }
+    var pinLockedUntilMs by remember { mutableLongStateOf(0L) }
 
     var mobileInput by remember { mutableStateOf("") }
     var otpCode by remember { mutableStateOf("") }
@@ -546,6 +572,176 @@ fun AuthScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
+                    val triggerGoogleSignIn = {
+                        errorMessage = null
+                        isLoading = true
+                        onGoogleSignInClicked(
+                            context = context,
+                            credentialManager = credentialManager,
+                            onAuthSuccess = {
+                                isLoading = false
+                                onAuthSuccess()
+                            },
+                            onAuthError = { msg ->
+                                isLoading = false
+                                errorMessage = msg
+                            },
+                            scope = scope,
+                            onAuthCancelled = { isLoading = false }
+                        )
+                    }
+
+                    // 1. Admin Login via 4-Digit PIN (No OTP)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = strings.adminPinLoginTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = adminPinInput,
+                            onValueChange = { adminPinInput = it.filter { ch -> ch.isDigit() }.take(4) },
+                            label = { Text(strings.adminPinLabel) },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            singleLine = true,
+                            enabled = !isLoading,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("admin_pin_input")
+                        )
+                        Button(
+                            onClick = {
+                                val now = System.currentTimeMillis()
+                                if (now < pinLockedUntilMs) {
+                                    val secs = ((pinLockedUntilMs - now) / 1000L).coerceAtLeast(1L)
+                                    errorMessage = "Too many wrong PIN attempts. Wait ${secs}s."
+                                    return@Button
+                                }
+                                errorMessage = null
+                                isLoading = true
+                                scope.launch {
+                                    val valid = onVerifyAdminPin(adminPinInput)
+                                    if (!valid) {
+                                        failedPinAttempts += 1
+                                        if (failedPinAttempts >= 5) {
+                                            pinLockedUntilMs = System.currentTimeMillis() + 30_000L
+                                            failedPinAttempts = 0
+                                        }
+                                        isLoading = false
+                                        errorMessage = strings.wrongPinError
+                                        return@launch
+                                    }
+                                    failedPinAttempts = 0
+                                    attemptAutoSignIn(
+                                        context = context,
+                                        credentialManager = credentialManager,
+                                        onAuthSuccess = {
+                                            isLoading = false
+                                            onAdminPinUnlocked()
+                                        },
+                                        onUnauthenticated = {
+                                            onGoogleSignInClicked(
+                                                context = context,
+                                                credentialManager = credentialManager,
+                                                onAuthSuccess = {
+                                                    isLoading = false
+                                                    onAdminPinUnlocked()
+                                                },
+                                                onAuthError = { msg ->
+                                                    isLoading = false
+                                                    errorMessage = msg
+                                                },
+                                                scope = scope,
+                                                onAuthCancelled = { isLoading = false }
+                                            )
+                                        },
+                                        scope = scope
+                                    )
+                                }
+                            },
+                            enabled = !isLoading && adminPinInput.length == 4,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .height(54.dp)
+                                .testTag("admin_pin_login_button")
+                        ) {
+                            Text(strings.unlockAdminLabel, maxLines = 1)
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        HorizontalDivider(modifier = Modifier.weight(1f))
+                        Text(
+                            text = strings.orLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        HorizontalDivider(modifier = Modifier.weight(1f))
+                    }
+
+                    // 2. Gmail (Google Sign-In)
+                    OutlinedButton(
+                        onClick = triggerGoogleSignIn,
+                        enabled = !isLoading,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.primary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .testTag("google_sign_in_button")
+                    ) {
+                        if (isLoading && verificationId == null) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(Icons.Default.Email, contentDescription = null)
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = strings.signInWithGmail,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        HorizontalDivider(modifier = Modifier.weight(1f))
+                        Text(
+                            text = strings.orLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        HorizontalDivider(modifier = Modifier.weight(1f))
+                    }
+
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -580,7 +776,7 @@ fun AuthScreen(
                                 .testTag("mobile_number_input")
                         )
 
-                        Button(
+                        OutlinedButton(
                             onClick = {
                                 errorMessage = null
                                 isLoading = true
@@ -621,17 +817,9 @@ fun AuthScreen(
                                 .height(50.dp)
                                 .testTag("send_otp_button")
                         ) {
-                            if (isLoading) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    strokeWidth = 2.dp
-                                )
-                            } else {
-                                Icon(Icons.Default.Sms, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text(strings.sendOtpLabel, style = MaterialTheme.typography.titleMedium)
-                            }
+                            Icon(Icons.Default.Sms, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(strings.sendOtpLabel, style = MaterialTheme.typography.titleMedium)
                         }
                     } else {
                         Text(
@@ -746,70 +934,28 @@ fun AuthScreen(
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        HorizontalDivider(modifier = Modifier.weight(1f))
-                        Text(
-                            text = strings.orLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        HorizontalDivider(modifier = Modifier.weight(1f))
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            errorMessage = null
-                            isLoading = true
-                            onGoogleSignInClicked(
-                                context = context,
-                                credentialManager = credentialManager,
-                                onAuthSuccess = {
-                                    isLoading = false
-                                    onAuthSuccess()
-                                },
-                                onAuthError = { msg ->
-                                    isLoading = false
-                                    errorMessage = msg
-                                },
-                                scope = scope,
-                                onAuthCancelled = { isLoading = false }
-                            )
-                        },
-                        enabled = !isLoading,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.primary
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .testTag("google_sign_in_button")
-                    ) {
-                        Icon(Icons.Default.Email, contentDescription = null)
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            text = strings.signInWithGmail,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-
                     if (errorMessage != null) {
                         Surface(
                             color = MaterialTheme.colorScheme.errorContainer,
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = errorMessage ?: "",
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.padding(12.dp)
-                            )
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = errorMessage ?: "",
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                TextButton(
+                                    onClick = triggerGoogleSignIn,
+                                    enabled = !isLoading
+                                ) {
+                                    Text(strings.signInWithGmail, fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
                     }
 
